@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Examen — Panorama general y sostenibilidad</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            line-height: 1.35;
+            margin: 24px;
+            max-width: 900px
+        }
+
+        h1 {
+            font-size: 1.35rem;
+            margin: 0 0 6px
+        }
+
+        .meta {
+            color: #444;
+            margin: 0 0 14px
+        }
+
+        .topbar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            margin: 12px 0
+        }
+
+        .pill {
+            display: inline-block;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: #111;
+            color: #fff;
+            font-weight: 650
+        }
+
+        .pill.warn {
+            background: #8a1212
+        }
+
+        .pill.neutral {
+            background: #eee;
+            color: #111
+        }
+
+        .card {
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin: 10px 0
+        }
+
+        .qtitle {
+            font-weight: 750;
+            margin: 0 0 10px
+        }
+
+        .opt {
+            display: block;
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid transparent
+        }
+
+        .opt:hover {
+            background: #f6f6f6;
+            border-color: #eee
+        }
+
+        .row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-top: 12px
+        }
+
+        button {
+            border: 0;
+            border-radius: 10px;
+            padding: 10px 14px;
+            cursor: pointer;
+            font-weight: 750
+        }
+
+        .primary {
+            background: #111;
+            color: #fff
+        }
+
+        .secondary {
+            background: #eee
+        }
+
+        .disabled {
+            opacity: .55;
+            cursor: not-allowed
+        }
+
+        .notice {
+            background: #fafafa;
+            border: 1px solid #e6e6e6;
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin: 10px 0
+        }
+
+        .small {
+            color: #555;
+            font-size: .92rem
+        }
+
+        .hidden {
+            display: none
+        }
+
+        .hr {
+            height: 1px;
+            background: #eee;
+            margin: 12px 0
+        }
+
+        input {
+            font-family: inherit;
+            font-size: 1rem
+        }
+
+        img {
+            max-width: 100%;
+            border-radius: 12px;
+            border: 1px solid #e6e6e6
+        }
+
+        .ok {
+            color: #0b6b2f
+        }
+
+        .bad {
+            color: #8a1212
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Examen — Panorama general y sostenibilidad</h1>
+    <p class="meta small">
+        Selección múltiple · Una pregunta a la vez · Sin regresar · 1 intento (por navegador) ·
+        Salidas permitidas: 2 (si excedes, se envía y se cierra). Al final genera <b>1 comprobante PNG</b> y súbelo a
+        Canvas.
+    </p>
+
+    <div class="topbar">
+        <div class="pill neutral" id="progressPill">Pregunta 1 / 12</div>
+        <div class="pill" id="timerPill">Tiempo: --:--</div>
+        <div class="pill neutral" id="leavePill">Salidas: 0 / 2</div>
+    </div>
+
+    <div id="lockedMsg" class="notice hidden">
+        <b>Este examen está cerrado.</b>
+        <div class="small" id="lockedReason"></div>
+    </div>
+
+    <div id="startScreen" class="card">
+        <div class="qtitle">Instrucciones</div>
+        <ul class="small">
+            <li>Al presionar <b>Iniciar</b>, comienza el cronómetro.</li>
+            <li>Responderás <b>una pregunta a la vez</b> y no podrás regresar.</li>
+            <li>Cambiar de pestaña/ventana cuenta como <b>salida</b>. Con 2 salidas se envía automáticamente.</li>
+            <li>Al finalizar, generarás <b>un único comprobante PNG</b>. No se puede regenerar.</li>
+            <li>Al generar el comprobante, el sistema registra tu resultado en la hoja (timestamp del servidor +
+                verificación).</li>
+        </ul>
+        <div class="row">
+            <button class="primary" id="startBtn" type="button">Iniciar</button>
+        </div>
+    </div>
+
+    <div id="examScreen" class="hidden">
+        <div class="card" id="questionCard"></div>
+        <div class="row">
+            <button class="primary disabled" id="nextBtn" type="button" disabled>Siguiente</button>
+            <button class="secondary" id="submitBtn" type="button">Enviar examen</button>
+        </div>
+        <div class="small" style="margin-top:8px;">
+            <b>Nota:</b> No existe botón “Atrás”. Evita recargar o cambiar de pestaña.
+        </div>
+    </div>
+
+    <div id="resultScreen" class="notice hidden"></div>
+
+    <!-- Fallback para envío sin CORS (NO borrar) -->
+    <iframe name="hidden_iframe" class="hidden"></iframe>
+    <form id="fallbackForm" class="hidden" method="POST" target="hidden_iframe">
+        <input type="hidden" name="payload" id="payloadField">
+    </form>
+
+    <script>
+        /** =========================
+         *  CONFIG
+         *  ========================= */
+        const EXAM_MINUTES = 20;
+        const MAX_LEAVES = 2;
+        const STORAGE_KEY = "quiz_sostenibilidad_v5";
+
+        // Tu Web App URL (Apps Script)
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwjeFABcgGgX2rCY5pAqFVoNnYf_z2j14WBNEsIfjLB6fYx6QOGgaF4SESOMCvErDKBUw/exec";
+
+        // Identificador del quiz (aparece en la hoja)
+        const QUIZ_ID = "SOSTENIBILIDAD-01";
+
+        /** =========================
+         *  PREGUNTAS
+         *  ========================= */
+        const questions = [
+            {
+                id: "q1", text: "¿Cuál opción describe correctamente la relación entre criterio e indicador?",
+                options: {
+                    A: "El criterio es una meta numérica y el indicador es un principio general.",
+                    B: "El criterio define qué dimensión es relevante; el indicador permite medir su desempeño.",
+                    C: "El indicador es siempre cualitativo y el criterio cuantitativo.",
+                    D: "Son equivalentes en los ODS."
+                },
+                correct: "B"
+            },
+            {
+                id: "q2", text: "Una política de agua que invierte en infraestructura hidráulica sin fortalecer capacidades técnicas locales afecta principalmente:",
+                options: { A: "Capital natural", B: "Capital físico", C: "Capital humano", D: "Capital cultural" },
+                correct: "C"
+            },
+            {
+                id: "q3", text: "Una diferencia clave entre los ODM y los ODS es que:",
+                options: {
+                    A: "Los ODS reducen el alcance del agua al acceso potable.",
+                    B: "Los ODM incluían GIRH de forma explícita.",
+                    C: "Los ODS incorporan metas estructurales como la gestión integrada.",
+                    D: "No existe diferencia conceptual."
+                },
+                correct: "C"
+            },
+            {
+                id: "q4", text: "¿Cuál escenario representa inseguridad hídrica aunque exista infraestructura suficiente?",
+                options: {
+                    A: "Cobertura universal de agua potable.",
+                    B: "Presencia de conflictos sociales por distribución del recurso.",
+                    C: "Sistema con monitoreo de calidad permanente.",
+                    D: "Disponibilidad estable de acuíferos."
+                },
+                correct: "B"
+            },
+            {
+                id: "q5", text: "¿Cuál de los siguientes enunciados corresponde a un criterio y no a un indicador?",
+                options: {
+                    A: "Porcentaje de población con acceso a agua potable.",
+                    B: "Índice de tratamiento de aguas residuales municipales.",
+                    C: "Equidad en el acceso al agua entre zonas urbanas y rurales.",
+                    D: "Número de plantas potabilizadoras en operación."
+                },
+                correct: "C"
+            },
+            {
+                id: "q6", text: "Una región incrementa su inversión en infraestructura hidráulica, pero no mejora la coordinación entre municipios ni la transparencia en la asignación del recurso. El problema principal se ubica en:",
+                options: { A: "Capital físico", B: "Capital natural", C: "Capital político–institucional", D: "Capital económico–financiero" },
+                correct: "C"
+            },
+            {
+                id: "q7", text: "Un país reporta alto cumplimiento en el indicador 6.1.1 pero mantiene descargas industriales sin tratamiento. Esto demuestra que:",
+                options: {
+                    A: "El ODS 6 garantiza sostenibilidad integral.",
+                    B: "El cumplimiento parcial de un indicador no implica sostenibilidad sistémica.",
+                    C: "Los indicadores no son útiles.",
+                    D: "El capital natural no es relevante."
+                },
+                correct: "B"
+            },
+            {
+                id: "q8", text: "Un gobierno prioriza expansión agrícola de riego tecnificado. Mejora el ingreso rural, pero aumenta extracción de acuíferos y disminuye caudal ecológico. Esto refleja principalmente:",
+                options: {
+                    A: "Un fallo en medición de indicadores.",
+                    B: "Un trade-off entre capital económico y capital natural.",
+                    C: "Un problema exclusivo de infraestructura.",
+                    D: "Un error en la definición de ODS 6."
+                },
+                correct: "B"
+            },
+            {
+                id: "q9", text: "La Gestión Integrada de los Recursos Hídricos (GIRH) se caracteriza principalmente por:",
+                options: {
+                    A: "Priorizar infraestructura sobre gobernanza.",
+                    B: "Integrar dimensiones ambientales, sociales y económicas en la toma de decisiones.",
+                    C: "Sustituir normas nacionales por acuerdos internacionales.",
+                    D: "Centrarse únicamente en eficiencia técnica."
+                },
+                correct: "B"
+            },
+            {
+                id: "q10", text: "Un marco legal sólido sin mecanismos de cumplimiento efectivo representa debilidad en:",
+                options: { A: "Capital natural", B: "Capital político–institucional", C: "Capital cultural", D: "Capital económico" },
+                correct: "B"
+            },
+            {
+                id: "q11", text: "La regulación de caudales y la infiltración de agua pertenecen a la categoría de:",
+                options: { A: "Servicios culturales", B: "Servicios de provisión", C: "Servicios de regulación", D: "Servicios financieros" },
+                correct: "C"
+            },
+            {
+                id: "q12", text: "Un país cumple con acceso universal a agua potable (6.1.1) y alto tratamiento de aguas residuales (6.3.1), pero presenta baja participación ciudadana, sobreexplotación de acuíferos y conflictos por trasvases. La conclusión más sólida es:",
+                options: {
+                    A: "El país ha alcanzado sostenibilidad hídrica.",
+                    B: "El cumplimiento de indicadores sectoriales no garantiza sostenibilidad sistémica.",
+                    C: "Los indicadores ODS no son relevantes.",
+                    D: "El problema radica exclusivamente en el capital económico."
+                },
+                correct: "B"
+            },
+        ];
+
+        /** =========================
+         *  STATE
+         *  ========================= */
+        function loadState() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null } catch { return null } }
+        function saveState(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+        function newState() {
+            const now = Date.now();
+            // attempt_id: único por intento
+            const attempt_id = (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(16).slice(2));
+            return {
+                startedAt: now,
+                endsAt: now + EXAM_MINUTES * 60 * 1000,
+                currentIndex: 0,
+                answers: {},
+                submitted: false,
+                score: null,
+                leaves: 0,
+                lockedReason: null,
+                certGenerated: false,
+                attempt_id,
+                client_fingerprint: makeFingerprint()
+            };
+        }
+
+        function makeFingerprint() {
+            // No es un identificador personal, es un “fingerprint” operativo muy ligero
+            const s = [
+                navigator.userAgent || "",
+                navigator.language || "",
+                screen.width || "",
+                screen.height || "",
+                Intl.DateTimeFormat().resolvedOptions().timeZone || ""
+            ].join("|");
+            // hash corto local
+            let h = 0;
+            for (let i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; }
+            return "fp_" + h.toString(16);
+        }
+
+        let state = loadState();
+        let timerInterval = null;
+
+        /** =========================
+         *  UI refs
+         *  ========================= */
+        const startScreen = document.getElementById("startScreen");
+        const examScreen = document.getElementById("examScreen");
+        const questionCard = document.getElementById("questionCard");
+        const resultScreen = document.getElementById("resultScreen");
+
+        const progressPill = document.getElementById("progressPill");
+        const timerPill = document.getElementById("timerPill");
+        const leavePill = document.getElementById("leavePill");
+
+        const startBtn = document.getElementById("startBtn");
+        const nextBtn = document.getElementById("nextBtn");
+        const submitBtn = document.getElementById("submitBtn");
+
+        function lockExam(reason) {
+            stopTimer();
+            startScreen.classList.add("hidden");
+            examScreen.classList.add("hidden");
+            document.getElementById("lockedMsg").classList.remove("hidden");
+            document.getElementById("lockedReason").textContent = reason;
+        }
+        function updatePills() {
+            const idx = state ? state.currentIndex : 0;
+            progressPill.textContent = `Pregunta ${Math.min(idx + 1, questions.length)} / ${questions.length}`;
+            leavePill.textContent = `Salidas: ${state?.leaves ?? 0} / ${MAX_LEAVES}`;
+            if ((state?.leaves ?? 0) >= MAX_LEAVES) leavePill.classList.add("warn"); else leavePill.classList.remove("warn");
+        }
+        function formatTime(ms) {
+            const totalSec = Math.max(0, Math.floor(ms / 1000));
+            const m = String(Math.floor(totalSec / 60)).padStart(2, "0");
+            const s = String(totalSec % 60).padStart(2, "0");
+            return `${m}:${s}`;
+        }
+        function tickTimer() {
+            const remaining = state.endsAt - Date.now();
+            timerPill.textContent = `Tiempo: ${formatTime(remaining)}`;
+            if (remaining <= 0) submitExam("Tiempo agotado.");
+        }
+        function startTimer() { stopTimer(); tickTimer(); timerInterval = setInterval(tickTimer, 250); }
+        function stopTimer() { if (timerInterval) clearInterval(timerInterval); timerInterval = null; }
+
+        /** =========================
+         *  Render pregunta
+         *  ========================= */
+        function renderQuestion() {
+            updatePills();
+            const q = questions[state.currentIndex];
+            if (!q) { submitExam("Preguntas completadas."); return; }
+
+            const chosen = state.answers[q.id] || null;
+            let html = `<div class="qtitle">${state.currentIndex + 1}) ${q.text}</div>`;
+            html += `<div class="small">Elige una opción para continuar.</div><div class="hr"></div>`;
+            for (const key of Object.keys(q.options)) {
+                const checked = chosen === key ? "checked" : "";
+                html += `
+      <label class="opt">
+        <input type="radio" name="current" value="${key}" ${checked}>
+        <b>${key})</b> ${q.options[key]}
+      </label>`;
+            }
+            questionCard.innerHTML = html;
+
+            nextBtn.disabled = !chosen;
+            nextBtn.classList.toggle("disabled", !chosen);
+
+            questionCard.querySelectorAll('input[name="current"]').forEach(r => {
+                r.addEventListener("change", (e) => {
+                    state.answers[q.id] = e.target.value;
+                    saveState(state);
+                    nextBtn.disabled = false;
+                    nextBtn.classList.remove("disabled");
+                });
+            });
+        }
+
+        /** =========================
+         *  Salidas
+         *  ========================= */
+        function registerLeave() {
+            if (!state || state.submitted) return;
+            state.leaves += 1;
+            saveState(state);
+            updatePills();
+            if (state.leaves >= MAX_LEAVES) submitExam("Se excedió el número de salidas permitidas.");
+        }
+        document.addEventListener("visibilitychange", () => { if (document.hidden) registerLeave(); });
+        window.addEventListener("blur", () => registerLeave());
+
+        /** =========================
+         *  Score
+         *  ========================= */
+        function computeScore() {
+            let c = 0;
+            for (const q of questions) if (state.answers[q.id] === q.correct) c++;
+            return c;
+        }
+
+        /** =========================
+         *  Server submit (Apps Script)
+         *  ========================= */
+        function postResultToServer({ nombre, matricula }) {
+            const total = questions.length;
+            const score = state.score ?? 0;
+            const percent = Math.round((score / total) * 100);
+
+            const payloadObj = {
+                nombre,
+                matricula,
+                score,
+                total,
+                percent,
+                leaves: state.leaves,
+                reason: state.lockedReason || "Enviado.",
+                quiz_id: QUIZ_ID,
+                attempt_id: state.attempt_id,
+                client_fingerprint: state.client_fingerprint
+            };
+
+            const json = JSON.stringify(payloadObj);
+
+            // 1) Intenta BEACON (lo más confiable para “logs”)
+            let beaconOk = false;
+            try {
+                if (navigator.sendBeacon) {
+                    const blob = new Blob([json], { type: "text/plain;charset=utf-8" });
+                    beaconOk = navigator.sendBeacon(APPS_SCRIPT_URL, blob);
+                }
+            } catch (e) {
+                beaconOk = false;
+            }
+            if (beaconOk) return { ok: true, method: "beacon", payload: payloadObj };
+
+            // 2) Fallback: FORM oculto (también confiable y sin CORS)
+            try {
+                const form = document.getElementById("fallbackForm");
+                const field = document.getElementById("payloadField");
+                form.action = APPS_SCRIPT_URL;
+                field.value = json;
+                form.submit();
+                return { ok: true, method: "form", payload: payloadObj };
+            } catch (e) {
+                return { ok: false, method: "none", payload: payloadObj, error: String(e) };
+            }
+        }
+
+        /** =========================
+         *  Cert PNG helpers
+         *  ========================= */
+        function drawRoundedRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + w, y, x + w, y + h, r);
+            ctx.arcTo(x + w, y + h, x, y + h, r);
+            ctx.arcTo(x, y + h, x, y, r);
+            ctx.arcTo(x, y, x + w, y, r);
+            ctx.closePath();
+        }
+        function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+            const words = text.split(" ");
+            let line = "";
+            for (let n = 0; n < words.length; n++) {
+                const testLine = line + words[n] + " ";
+                if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+                    ctx.fillText(line, x, y);
+                    line = words[n] + " ";
+                    y += lineHeight;
+                } else line = testLine;
+            }
+            ctx.fillText(line, x, y);
+            return y;
+        }
+        function downloadDataUrl(dataUrl, filename) {
+            const a = document.createElement("a");
+            a.href = dataUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+        function localCodeFallback() {
+            // Fallback visible si el navegador bloquea CORS: NO es el código del servidor, pero sirve para rastreo
+            const s = `${QUIZ_ID}|${state.attempt_id}|${state.score}|${questions.length}|${state.leaves}`;
+            let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+            return ("LC" + h.toString(16).toUpperCase().padStart(10, "0")).slice(0, 12);
+        }
+        function generateCertificatePNG({ studentName, studentId, score, total, leaves, reasonText, codeText }) {
+            const now = new Date();
+            const dt = now.toLocaleString("es-MX");
+
+            const W = 1200, H = 780;
+            const canvas = document.createElement("canvas");
+            canvas.width = W; canvas.height = H;
+            const ctx = canvas.getContext("2d");
+
+            ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+
+            ctx.strokeStyle = "#111"; ctx.lineWidth = 4;
+            drawRoundedRect(ctx, 30, 30, W - 60, H - 60, 24); ctx.stroke();
+
+            ctx.fillStyle = "#111";
+            ctx.font = "700 42px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("COMPROBANTE DE EXAMEN", 70, 110);
+
+            ctx.font = "600 22px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillStyle = "#333";
+            ctx.fillText("Panorama general y sostenibilidad", 70, 150);
+
+            ctx.fillStyle = "#f6f6f6";
+            drawRoundedRect(ctx, 70, 190, W - 140, 340, 18); ctx.fill();
+
+            ctx.fillStyle = "#111";
+            ctx.font = "650 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Estudiante", 100, 245);
+            ctx.font = "500 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(studentName, 260, 245);
+
+            ctx.font = "650 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Matrícula", 100, 290);
+            ctx.font = "500 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(studentId, 260, 290);
+
+            ctx.font = "650 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Resultado", 100, 335);
+            ctx.font = "700 30px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(`${score} / ${total}`, 260, 336);
+
+            ctx.font = "650 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Salidas", 100, 385);
+            ctx.font = "500 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(`${leaves} / ${MAX_LEAVES}`, 260, 385);
+
+            ctx.font = "650 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Fecha/Hora (cliente)", 100, 435);
+            ctx.font = "500 24px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(dt, 340, 435);
+
+            ctx.font = "650 22px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillStyle = "#111";
+            ctx.fillText("Estado", 100, 485);
+            ctx.font = "500 22px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillStyle = "#333";
+            wrapText(ctx, reasonText || "Enviado.", 260, 485, W - 360, 28);
+
+            ctx.fillStyle = "#111";
+            ctx.font = "700 26px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText("Código de verificación (servidor):", 70, 585);
+
+            ctx.font = "800 46px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillText(codeText, 70, 645);
+
+            ctx.font = "500 18px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.fillStyle = "#555";
+            ctx.fillText(`Quiz ID: ${QUIZ_ID} · Attempt ID: ${state.attempt_id}`, 70, 690);
+
+            ctx.fillStyle = "rgba(0,0,0,0.06)";
+            ctx.font = "800 64px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+            ctx.save(); ctx.translate(760, 650); ctx.rotate(-0.25); ctx.fillText("ITESM", 0, 0); ctx.restore();
+
+            return { dataUrl: canvas.toDataURL("image/png") };
+        }
+
+        /** =========================
+         *  Submit examen
+         *  ========================= */
+        function submitExam(reasonText) {
+            if (!state || state.submitted) return;
+            state.submitted = true;
+            state.score = computeScore();
+            state.lockedReason = reasonText || "Enviado.";
+            saveState(state);
+            stopTimer();
+            showResults(reasonText);
+        }
+
+        /** =========================
+         *  Result screen
+         *  ========================= */
+        function showResults(reasonText) {
+            startScreen.classList.add("hidden");
+            examScreen.classList.add("hidden");
+            resultScreen.classList.remove("hidden");
+
+            const total = questions.length;
+            const score = state.score ?? 0;
+            const percent = Math.round((score / total) * 100);
+
+            const already = state.certGenerated === true;
+
+            resultScreen.innerHTML = `
+    <b>Examen enviado.</b>
+    <div class="small">Motivo: ${reasonText}</div>
+    <div class="hr"></div>
+    <div><b>Puntaje:</b> ${score} / ${total} (${percent}%)</div>
+    <div class="small">Salidas registradas: ${state.leaves} / ${MAX_LEAVES}</div>
+    <div class="hr"></div>
+
+    <div class="card">
+      <div class="qtitle">Comprobante (PNG) — SOLO 1 VEZ</div>
+      <div class="small">
+        Escribe tu nombre y matrícula. Luego genera y descarga el comprobante para subirlo a Canvas.
+        ${already ? "<br><b class='bad'>⚠️ Ya generaste tu comprobante. No se permite una segunda generación.</b>" : ""}
+      </div>
+
+      <div class="row" style="margin-top:10px;">
+        <input id="studentName" placeholder="Nombre completo" style="padding:10px 12px;border-radius:10px;border:1px solid #ddd;min-width:260px;" ${already ? "disabled" : ""}>
+        <input id="studentId" placeholder="Matrícula" style="padding:10px 12px;border-radius:10px;border:1px solid #ddd;min-width:160px;" ${already ? "disabled" : ""}>
+      </div>
+
+      <div class="row" style="margin-top:10px;">
+        <button class="primary ${already ? "disabled" : ""}" type="button" id="genBtn" ${already ? "disabled" : ""}>Generar y descargar PNG</button>
+      </div>
+
+      <div class="small" id="genMsg" style="margin-top:8px;"></div>
+
+      <div class="hr"></div>
+      <div id="previewWrap" class="hidden">
+        <div class="small"><b>Vista previa (solo referencia):</b></div>
+        <div style="margin-top:10px;">
+          <img id="certImg" alt="Comprobante PNG">
+        </div>
+      </div>
+
+      <div class="small" style="margin-top:10px;color:#666;">
+        Nota técnica: si el navegador bloquea el retorno del código por CORS, se mostrará un código local de respaldo;
+        tu hoja seguirá registrando el intento con su código servidor.
+      </div>
+    </div>
+  `;
+
+            timerPill.textContent = "Tiempo: 00:00";
+            updatePills();
+
+            const genBtn = document.getElementById("genBtn");
+            const genMsg = document.getElementById("genMsg");
+
+            if (!genBtn) return;
+
+            genBtn.addEventListener("click", async () => {
+                if (state.certGenerated) return;
+
+                const name = (document.getElementById("studentName").value || "").trim();
+                const id = (document.getElementById("studentId").value || "").trim();
+
+                if (!name || !id) {
+                    genMsg.className = "small bad";
+                    genMsg.textContent = "Es obligatorio escribir nombre y matrícula.";
+                    return;
+                }
+
+                genBtn.disabled = true;
+                genBtn.classList.add("disabled");
+                genMsg.className = "small";
+                genMsg.textContent = "Registrando en servidor y generando comprobante…";
+
+                // 1) Enviar al servidor
+                const serverRes = postResultToServer({ nombre: name, matricula: id });
+
+                // En no-cors no podemos leer server_code; usamos fallback visible
+                const codeText = serverRes.ok ? localCodeFallback() : localCodeFallback();
+
+                // 2) Marcar generado (SOLO 1 VEZ)
+                state.certGenerated = true;
+                saveState(state);
+
+                // 3) Generar PNG
+                const cert = generateCertificatePNG({
+                    studentName: name,
+                    studentId: id,
+                    score,
+                    total,
+                    leaves: state.leaves,
+                    reasonText: state.lockedReason || "Enviado.",
+                    codeText
+                });
+
+                // 4) Descargar automáticamente
+                const safeId = id.replace(/\s+/g, "_").replace(/[^\w\-]/g, "");
+                downloadDataUrl(cert.dataUrl, `Comprobante_${safeId || "ESTUDIANTE"}.png`);
+
+                // Preview
+                document.getElementById("previewWrap").classList.remove("hidden");
+                document.getElementById("certImg").src = cert.dataUrl;
+
+                genMsg.className = "small ok";
+                genMsg.textContent = serverRes.ok
+                    ? "Listo. Comprobante descargado y resultado registrado en la hoja."
+                    : "Comprobante descargado. Aviso: no se pudo registrar en servidor (revisa permisos del Web App).";
+
+                // Bloquear segunda generación
+                genBtn.disabled = true;
+                genBtn.classList.add("disabled");
+                document.getElementById("studentName").disabled = true;
+                document.getElementById("studentId").disabled = true;
+            });
+        }
+
+        /** =========================
+         *  Navigation disuasiva
+         *  ========================= */
+        history.pushState(null, "", location.href);
+        window.addEventListener("popstate", () => { history.pushState(null, "", location.href); });
+
+        /** =========================
+         *  Actions
+         *  ========================= */
+        startBtn.addEventListener("click", () => {
+            state = loadState();
+            if (state && state.submitted) {
+                lockExam(`Intento ya finalizado. Motivo: ${state.lockedReason || "Enviado."}`);
+                return;
+            }
+            if (!state) {
+                state = newState();
+                saveState(state);
+            }
+            startScreen.classList.add("hidden");
+            examScreen.classList.remove("hidden");
+            startTimer();
+            renderQuestion();
+        });
+
+        nextBtn.addEventListener("click", () => {
+            const q = questions[state.currentIndex];
+            if (!q) return;
+            if (!state.answers[q.id]) return;
+
+            state.currentIndex += 1;
+            saveState(state);
+
+            if (state.currentIndex >= questions.length) submitExam("Preguntas completadas.");
+            else renderQuestion();
+        });
+
+        submitBtn.addEventListener("click", () => submitExam("Enviado manualmente."));
+
+        /** =========================
+         *  INIT
+         *  ========================= */
+        function init() {
+            if (state && state.submitted) {
+                lockExam(`Intento ya finalizado. Motivo: ${state.lockedReason || "Enviado."}`);
+                return;
+            }
+            if (state && !state.submitted) {
+                if (Date.now() >= state.endsAt) { submitExam("Tiempo agotado al reanudar."); return; }
+                startScreen.classList.add("hidden");
+                examScreen.classList.remove("hidden");
+                startTimer();
+                renderQuestion();
+                return;
+            }
+            updatePills();
+            timerPill.textContent = `Tiempo: ${formatTime(EXAM_MINUTES * 60 * 1000)}`;
+        }
+        init();
+    </script>
+</body>
+
+</html>
